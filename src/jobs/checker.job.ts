@@ -7,7 +7,6 @@ import {
   isAmulSessionAuthenticationError
 } from '@/libs/autoOrder.lib'
 import ProductModel, { HydratedProduct } from '@/models/product.model'
-import ProductStockHistoryModel from '@/models/productStockHistory.model'
 import UserModel, { IUser } from '@/models/user.model'
 import { sendMessageQueue } from '@/queues/broadcast.queue'
 import { getAmulApiFromSubstore } from '@/services/amul.service'
@@ -16,6 +15,8 @@ import cacheService from '@/services/cache.service'
 import { hasValidAutoBookingPayment } from '@/services/payment.service'
 import { findAndUpdateProductsWithAlwaysTracking } from '@/services/track.service'
 import { getDistinctSubstores } from '@/services/user.service'
+import { recordStockObservations } from '@/services/stockHistory.service'
+import { withoutOverlap } from '@/utils/withoutOverlap.util'
 import { sleep } from '@/utils'
 import {
   getInventoryQuantity,
@@ -39,7 +40,7 @@ const MAX_SESSION_OLD_DAYS = 5 // Maximum age of session in days
 
 const stockCheckerJob = schedule(
   '* * * * *', // Every 1 minutes
-  async () => {
+  withoutOverlap(async () => {
     try {
       if (!env.TRACKER_ENABLED) {
         console.log('Stock tracker is disabled. Skipping job execution.')
@@ -107,6 +108,8 @@ const stockCheckerJob = schedule(
             continue
           }
 
+          await recordStockObservations(substore, freshProducts, new Date())
+
           // console.log(`Fetched fresh products:`, freshProducts.length)
           const cachedProducts = await cacheService.jobData.get({
             substore
@@ -135,107 +138,11 @@ const stockCheckerJob = schedule(
             const wasUnavailableForPurchase =
               !isAvailableToPurchase(cachedProduct)
 
-            const wasAvailableForPurchase = isAvailableToPurchase(cachedProduct)
-
             const isAvailablForPurchase = isAvailableToPurchase(freshProduct)
-            if (isAvailablForPurchase) {
-              ProductStockHistoryModel.updateOne(
-                {
-                  sku: freshProduct.sku,
-                  substore: substore
-                },
-                {
-                  $setOnInsert: {
-                    sku: freshProduct.sku,
-                    substore: substore
-                  },
-                  $currentDate: {
-                    lastSeenInStockAt: true
-                  }
-                },
-                {
-                  upsert: true
-                }
-              )
-                .then(() => {
-                  // do nothing
-                })
-                .catch((err) => {
-                  console.error(
-                    `Failed to update stock history for product ${freshProduct.sku}: ${err.message}`
-                  )
-                  logToChannel(
-                    `${emojis.crossMark} Failed to update stock history for product ${freshProduct.sku}: ${err.message}`
-                  )
-                })
-            }
-
             if (wasUnavailableForPurchase && isAvailablForPurchase) {
-              // If the product was previously unavailable and is now available, we consider it changed
-              // Now those users who were always tracking this product will be notified
               promises.push(
                 findAndUpdateProductsWithAlwaysTracking(freshProduct.sku)
               )
-
-              // if the product is now available, we can set the firstSeenInStockAt field if it doesn't exist
-              ProductStockHistoryModel.updateOne(
-                {
-                  sku: freshProduct.sku,
-                  substore: substore
-                },
-                {
-                  $setOnInsert: {
-                    sku: freshProduct.sku,
-                    substore: substore,
-                    firstSeenInStockAt: new Date()
-                  }
-                },
-                {
-                  upsert: true
-                }
-              )
-                .then(() => {
-                  // do nothing
-                })
-                .catch((err) => {
-                  console.error(
-                    `Failed to update stock history for product ${freshProduct.sku}: ${err.message}`
-                  )
-                  logToChannel(
-                    `${emojis.crossMark} Failed to update stock history for product ${freshProduct.sku}: ${err.message}`
-                  )
-                })
-            }
-
-            if (wasAvailableForPurchase && !isAvailablForPurchase) {
-              // If the product was previously available and is now unavailable, we consider it changed
-              // Preserve the last successful in-stock observation and record
-              // when the product was first observed out of stock.
-              ProductStockHistoryModel.updateOne(
-                {
-                  sku: freshProduct.sku,
-                  substore: substore
-                },
-                {
-                  $currentDate: {
-                    lastSeenOutOfStockAt: true
-                  }
-                },
-                {
-                  upsert: true
-                }
-              )
-                .then(() => {
-                  // do nothing
-                })
-                .catch((err) => {
-                  console.error(
-                    `Failed to update stock history for product ${freshProduct.sku}: ${err.message}`
-                  )
-                  logToChannel(
-                    `${emojis.crossMark} Failed to update stock history for product ${freshProduct.sku}: ${err.message}`
-                  )
-                })
             }
 
             return (
@@ -727,7 +634,7 @@ const stockCheckerJob = schedule(
         }`
       )
     }
-  },
+  }),
   {
     timezone: TIMEZONE,
     name: 'check-stock-job'

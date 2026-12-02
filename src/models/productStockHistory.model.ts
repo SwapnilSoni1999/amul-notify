@@ -18,13 +18,18 @@ const ProductStockHistorySchema = new Schema(
       index: true // Index for faster lookups
     },
     lastSeenInStockAt: {
-      type: Date,
-      required: true
+      type: Date
     },
     firstSeenInStockAt: {
       type: Date
     },
     lastSeenOutOfStockAt: {
+      type: Date
+    },
+    isInStock: {
+      type: Boolean
+    },
+    lastObservedAt: {
       type: Date
     }
   },

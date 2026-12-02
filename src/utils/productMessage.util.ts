@@ -41,6 +41,8 @@ export const renderProductListItem = async (
       lastSeenInStockAt: productHistory?.lastSeenInStockAt,
       firstSeenInStockAt: productHistory?.firstSeenInStockAt,
       lastSeenOutOfStockAt: productHistory?.lastSeenOutOfStockAt,
+      isInStock: productHistory?.isInStock,
+      lastObservedAt: productHistory?.lastObservedAt,
       remainingNotifyCount: opts.remainingNotifyCount,
       showProtein:
         opts.showProtein ?? product.categories?.includes('protein') ?? false

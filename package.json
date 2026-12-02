@@ -10,6 +10,7 @@
     "start": "bun run env:prod bun run dist/server.js",
     "dev": "bun run env:dev bun run --watch src/server.ts",
     "lint": "eslint . --ext .ts",
+    "test": "tsx --test src/tests/*.test.ts",
     "prettier": "prettier --write .",
     "seed:dev": "bun run env:dev bun run src/seeders/index.ts",
     "seed:prod": "bun run env:prod bun run dist/seeders/index.js"
